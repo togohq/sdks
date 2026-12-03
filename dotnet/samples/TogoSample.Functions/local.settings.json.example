@@ -1,0 +1,9 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "TOGO_WRITE_KEY": "togo_pkt_…",
+    "TOGO_ENDPOINT": "http://127.0.0.1:8788"
+  }
+}

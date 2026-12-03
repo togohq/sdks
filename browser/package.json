@@ -1,0 +1,61 @@
+{
+  "name": "@togohq/sdk-browser",
+  "version": "2.6.0",
+  "description": "Browser event SDK for Togo AI",
+  "license": "Apache-2.0",
+  "homepage": "https://www.togohq.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/togohq/sdks.git",
+    "directory": "browser"
+  },
+  "bugs": {
+    "url": "https://github.com/togohq/sdks/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "size": "npm run build && node scripts/check-size.mjs",
+    "test": "vitest run --passWithNoTests && npm run type-check:call-sites && npm run size && node scripts/check-node-import.mjs && node scripts/check-pack.mjs",
+    "test:watch": "vitest",
+    "type-check": "tsc -p tsconfig.json --noEmit",
+    "type-check:call-sites": "tsc -p tsconfig.call-sites.json --noEmit",
+    "clean": "rm -rf dist",
+    "scenarios:record": "npm run build && node scripts/run-scenario.mjs --update-expected",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "analytics",
+    "events",
+    "telemetry"
+  ]
+}

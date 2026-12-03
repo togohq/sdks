@@ -1,0 +1,148 @@
+{
+  "$comment": "Every SDK's delivery tests loop over these cases through the transport they already fake. Each case is one answer to one upload of one batch, and the outcome the SDK owes it. `response` is the answer: `status` (with `retryAfter`, in seconds, for a 429), `thrown` for an upload that got no answer at all, or `redirect` — a redirect status, `to` the same host as the endpoint or another one, and `then`, what the redirect's target answers, which is what a transport that follows redirects itself (`fetch`) reads. With `loop`, the target redirects again, forever. `expect.outcome` is one of: `delivered` — the batch leaves the queue, nothing is reported, nothing is sent again; `retry` — the batch stays queued, nothing is reported through onError, and the next upload, answered 202, carries the same eventIds; `drop` — the batch leaves the queue, onError gets `error` with every eventId of the batch, and it is never sent again; `disable` — onError gets `error`, the client sends nothing more, and the batch is kept. `warns` means the SDK logs one warning, once, however many such answers it gets: the developer's only notice, since onError fires only for a loss. A case with `byTransport` owes a different outcome to an SDK whose transport follows every redirect itself (`follows`: the browser SDK, whose fetch cannot refuse one) than to one whose transport answers every redirect and leaves the choice to the SDK (`refuses`). `to` can also be `same-host-other-port`. Outcomes only: how long a retry waits is each SDK's own test.",
+  "maxRedirects": 3,
+  "cases": [
+    {
+      "name": "202 is delivered",
+      "response": { "status": 202 },
+      "expect": { "outcome": "delivered" },
+      "why": "The edge accepted the batch."
+    },
+    {
+      "name": "500 is retried",
+      "response": { "status": 500 },
+      "expect": { "outcome": "retry" },
+      "why": "Every 5xx, not only 503: the edge answers 500 when a failure is above its own code, and an SDK that retried only 503 would drop those events. Retried with the same eventIds, so a batch that did land is deduplicated."
+    },
+    {
+      "name": "503 is retried",
+      "response": { "status": 503 },
+      "expect": { "outcome": "retry" },
+      "why": "The server could not say what happened, so the batch is kept."
+    },
+    {
+      "name": "429 is retried",
+      "response": { "status": 429, "retryAfter": 1 },
+      "expect": { "outcome": "retry" },
+      "why": "A rate limit, not a refusal: the batch waits and goes again."
+    },
+    {
+      "name": "an upload with no answer is retried",
+      "response": { "thrown": true },
+      "expect": { "outcome": "retry" },
+      "why": "Offline, a timeout or a dropped connection is normal operation."
+    },
+    {
+      "name": "401 disables the client and keeps the batch",
+      "response": { "status": 401 },
+      "expect": { "outcome": "disable", "error": "write_key_rejected" },
+      "why": "A rejected key fails every upload the same way, so the client stops; the batch is kept, because a key minted seconds ago may not have reached the edge yet."
+    },
+    {
+      "name": "413 drops the batch",
+      "response": { "status": 413 },
+      "expect": { "outcome": "drop", "error": "batch_too_large" },
+      "why": "The request was over the edge's size limit and would be refused the same way forever."
+    },
+    {
+      "name": "400 drops the batch",
+      "response": { "status": 400 },
+      "expect": { "outcome": "drop", "error": "batch_rejected" },
+      "why": "The edge could not read the batch: a bug in the SDK, and retrying would fail identically."
+    },
+    {
+      "name": "another 4xx drops the batch",
+      "response": { "status": 404 },
+      "expect": { "outcome": "drop", "error": "batch_rejected" },
+      "why": "A 4xx from the edge means this request will fail the same way every time."
+    },
+    {
+      "name": "a 200 is not delivery",
+      "response": { "status": 200 },
+      "expect": { "outcome": "retry", "warns": true },
+      "why": "The edge answers only 202, 4xx or 5xx, so a 200 is something else answering for it: a captive portal's sign-in page, a proxy. Read as delivered, it would drop the batch with no error anywhere."
+    },
+    {
+      "name": "a 204 is not delivery",
+      "response": { "status": 204 },
+      "expect": { "outcome": "retry", "warns": true },
+      "why": "Any success other than 202 is not the edge's."
+    },
+    {
+      "name": "a 308 to the same host is followed",
+      "response": { "redirect": 308, "to": "same-host", "then": 202 },
+      "expect": { "outcome": "delivered" },
+      "why": "A 307 or 308 keeps the POST and its body, and an endpoint behind an http to https redirect is a working setup."
+    },
+    {
+      "name": "a 307 to the same host is followed",
+      "response": { "redirect": 307, "to": "same-host", "then": 202 },
+      "expect": { "outcome": "delivered" },
+      "why": "As 308."
+    },
+    {
+      "name": "a followed 308 is read by what its target answers",
+      "response": { "redirect": 308, "to": "same-host", "then": 503 },
+      "expect": { "outcome": "retry" },
+      "why": "Following a redirect changes where the batch goes, not what an answer means."
+    },
+    {
+      "name": "a followed 308 whose target refuses the batch as too large drops it",
+      "response": { "redirect": 308, "to": "same-host", "then": 413 },
+      "expect": { "outcome": "drop", "error": "batch_too_large" },
+      "why": "A 307 or 308 keeps the POST, so what its target answers is the edge's answer: a 413 there is the same refusal as one without the redirect, and retrying it would hold every later event behind it."
+    },
+    {
+      "name": "a followed 308 whose target rejects the key disables the client",
+      "response": { "redirect": 308, "to": "same-host", "then": 401 },
+      "expect": { "outcome": "disable", "error": "write_key_rejected" },
+      "why": "As the 413: the edge rejected the key, through the redirect or not."
+    },
+    {
+      "name": "a 308 to another port on the same host",
+      "response": { "redirect": 308, "to": "same-host-other-port", "then": 202 },
+      "expect": {
+        "byTransport": {
+          "follows": { "outcome": "delivered" },
+          "refuses": { "outcome": "retry", "warns": true }
+        }
+      },
+      "why": "Another port is another listener, so the write key does not follow it; only http to https on the default ports counts as the same place."
+    },
+    {
+      "name": "a 308 to another host",
+      "response": { "redirect": 308, "to": "other-host", "then": 202 },
+      "expect": {
+        "byTransport": {
+          "follows": { "outcome": "delivered" },
+          "refuses": { "outcome": "retry", "warns": true }
+        }
+      },
+      "why": "The write key goes only to the host the app was pointed at, so an SDK that can refuse the redirect does, keeps the batch and names the target. fetch cannot refuse it: by the time the SDK sees the answer, the batch was posted there and accepted."
+    },
+    {
+      "name": "a 301 is never followed and never delivery",
+      "response": { "redirect": 301, "to": "same-host", "then": 405 },
+      "expect": { "outcome": "retry", "warns": true },
+      "why": "A followed 301 turns the POST into a GET without the body, so the batch never arrives. fetch follows it anyway, so an answer that came through a redirect is kept rather than read as the edge's: here, the GET's 405 must not drop the batch as rejected."
+    },
+    {
+      "name": "a 302 is never followed and never delivery",
+      "response": { "redirect": 302, "to": "same-host", "then": 405 },
+      "expect": { "outcome": "retry", "warns": true },
+      "why": "As 301."
+    },
+    {
+      "name": "a 303 whose target answers 200 is not delivery",
+      "response": { "redirect": 303, "to": "same-host", "then": 200 },
+      "expect": { "outcome": "retry", "warns": true },
+      "why": "The page a GET lands on answering 200 says nothing about the batch, which never left."
+    },
+    {
+      "name": "a redirect that never ends is retried",
+      "response": { "redirect": 307, "to": "same-host", "loop": true },
+      "expect": { "outcome": "retry" },
+      "why": "An SDK stops after a few hops; fetch gives up with an error. Either way the batch is kept."
+    }
+  ]
+}

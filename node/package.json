@@ -1,0 +1,57 @@
+{
+  "name": "@togohq/sdk-node",
+  "version": "2.5.1",
+  "description": "Server event SDK for Togo AI — the person is named on every call",
+  "license": "Apache-2.0",
+  "homepage": "https://www.togohq.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/togohq/sdks.git",
+    "directory": "node"
+  },
+  "bugs": {
+    "url": "https://github.com/togohq/sdks/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/types/node/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/node/src/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run && npm run type-check && npm run build && node scripts/check-size.mjs && node scripts/check-pack.mjs",
+    "test:watch": "vitest",
+    "type-check": "tsc -p tsconfig.json --noEmit --emitDeclarationOnly false --declaration false",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "analytics",
+    "events",
+    "server",
+    "node"
+  ]
+}

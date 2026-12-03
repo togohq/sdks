@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The core client. ZERO PackageReference, ever: everything it uses ships in
+    the .NET runtime (HttpClient, System.Text.Json, TimeProvider). A transitive
+    dependency is a version conflict in somebody else's application, and
+    the repository's boundary test fails the build on the first one.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>TogoHq.Sdk</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>TogoHq.Sdk</PackageId>
+    <Description>Togo's server-side SDK for .NET: send product analytics events from a backend or an Azure Function.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../../CHANGELOG.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="TogoHq.Sdk.Tests" />
+    <InternalsVisibleTo Include="TogoHq.Sdk.Functions.Worker.Tests" />
+  </ItemGroup>
+</Project>

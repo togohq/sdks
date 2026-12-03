@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Azure Functions isolated-worker integration. Its ONE runtime dependency
+    is the worker it plugs into, at 1.16.0: the version Microsoft.Azure.Functions.Worker
+    1.20.0 brings, old enough that installing this forces no worker upgrade on an
+    existing Functions app. The repository's boundary test allows exactly this one reference.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>TogoHq.Sdk.Functions.Worker</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>TogoHq.Sdk.Functions.Worker</PackageId>
+    <Description>Togo for the Azure Functions isolated worker: a middleware that sends what each invocation tracked before it returns, and DI registration for the client.</Description>
+    <PackageTags>$(PackageTags);azure-functions;isolated-worker</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Azure.Functions.Worker.Core" Version="1.16.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../TogoHq.Sdk/TogoHq.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../../CHANGELOG.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!--
+    Pin the core to exactly this version: the two packages ship together, and a
+    middleware paired with a different client is a combination nobody tested.
+  -->
+  <Target Name="PinTogoCoreVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" ProjectVersion="[%(ProjectVersion)]" />
+    </ItemGroup>
+  </Target>
+</Project>

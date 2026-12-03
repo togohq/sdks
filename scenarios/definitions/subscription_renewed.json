@@ -1,0 +1,51 @@
+{
+  "name": "subscription_renewed",
+  "description": "A renewal charge succeeded.",
+  "trigger": "The provider webhook confirms a successful renewal charge. Sent from the server.",
+  "nonTriggers": ["Not on the first charge; that is subscription_started."],
+  "properties": [
+    {
+      "name": "plan_id",
+      "type": "enum",
+      "required": true,
+      "description": "The plan, as the payment provider knows it.",
+      "semanticRole": "dimension",
+      "enumValues": ["basic", "premium"],
+      "personContext": false
+    },
+    {
+      "name": "billing_period",
+      "type": "enum",
+      "required": true,
+      "description": "How often the plan is charged.",
+      "semanticRole": "dimension",
+      "enumValues": ["monthly", "annual"],
+      "personContext": false
+    },
+    {
+      "name": "amount_minor",
+      "type": "integer",
+      "required": true,
+      "description": "The charge in the currency's minor unit (cents). An integer, never a float.",
+      "semanticRole": "measure",
+      "personContext": false
+    },
+    {
+      "name": "currency",
+      "type": "enum",
+      "required": true,
+      "description": "ISO 4217 code of amount_minor.",
+      "semanticRole": "dimension",
+      "enumValues": ["USD", "EUR", "GBP"],
+      "personContext": false
+    },
+    {
+      "name": "renewal_number",
+      "type": "integer",
+      "required": true,
+      "description": "Which renewal this is, counting the first renewal as 1.",
+      "semanticRole": "dimension",
+      "personContext": false
+    }
+  ]
+}

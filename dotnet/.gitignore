@@ -1,0 +1,6 @@
+bin/
+obj/
+artifacts/
+*.user
+TestResults/
+local.settings.json
