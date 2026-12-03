@@ -1,6 +1,6 @@
 {
   "name": "@togohq/sdk-node",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "description": "Server event SDK for Togo AI — the person is named on every call",
   "license": "Apache-2.0",
   "homepage": "https://www.togohq.ai",

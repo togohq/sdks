@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.2] - 2026-12-03
+
+Version 2.5.2 updates documentation for clarity and repository links for visibility.
+
+### Changed
+
+- Updated comments in the SDK to state reasons directly, removing references to internal documents.
+
 ## [2.5.1] - 2026-12-02
 
 Version 2.5.1 improves redirect handling and fixes batch delivery issues.
