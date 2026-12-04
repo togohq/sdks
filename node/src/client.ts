@@ -41,7 +41,7 @@ import {
  * as `context.sdk_name`. One name everywhere — the `node` directory, `@togohq/sdk-node`.
  */
 export const SDK_NAME = 'sdk-node';
-export const SDK_VERSION = '2.5.2';
+export const SDK_VERSION = '2.5.3';
 export const DEFAULT_ENDPOINT = 'https://in.togohq.ai';
 
 /**

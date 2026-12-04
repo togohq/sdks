@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.5.3] - 2026-12-04
+
+Version 2.5.3 stops taking an image file name ending in `@2x` for an email address.
+
+### Changed
+
+- The **`defaultProperties`** documentation says to list each one in every event's definition.
+
+### Fixed
+
+- A property name holding an image file name ending in `@2x` is no longer refused as an email
+  address.
+
 ## [2.5.2] - 2026-12-03
 
 Version 2.5.2 updates documentation for clarity and repository links for visibility.
