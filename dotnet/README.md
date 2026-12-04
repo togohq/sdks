@@ -108,6 +108,9 @@ A property value is a string, a `bool`, a number or `null`, with nothing nested.
 else yourself, for example a `DateTime` to an ISO 8601 string: an event with any other type is
 dropped and logged.
 
+Define `DefaultProperties` like any other event property. They are on every `Track` event, so list each one in
+every event's definition.
+
 ## Errors
 
 Nothing on the client throws. A problem is logged as `[togo] …`, and the event is dropped or

@@ -48,7 +48,7 @@ import { createStore, eraseAll, type SameSite, type Store } from './storage.js';
 import { TUNING, type Tuning } from './tuning.js';
 
 export const SDK_NAME = 'sdk-browser';
-export const SDK_VERSION = '2.6.0';
+export const SDK_VERSION = '2.6.1';
 
 /** Where events go when the host does not say. */
 export const DEFAULT_ENDPOINT = 'https://in.togohq.ai';
@@ -116,7 +116,8 @@ export interface ClientOptions {
   /**
    * Properties stamped on every `track()` event — `{ source: 'web_marketing' }`.
    * Set once here and never changed. An event's own value for the same key
-   * wins, and the collision is logged once.
+   * wins, and the collision is logged once. Define each one like any other event
+   * property: list it in every event's definition.
    */
   defaultProperties?: Properties;
   /**

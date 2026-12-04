@@ -96,8 +96,22 @@ export function resetReservedKeyLogs(): void {
  * and held equal to it by a contract test on the server side.
  */
 export const MAX_NAME_LENGTH = 255;
-export const NAME_EMAIL_PATTERN = /[^\s@<>()[\]",;:]+@[^\s@<>()[\]",;:]+\.[a-z]{2,}/i;
+export const NAME_EMAIL_PATTERN = emailPattern('', 'i');
 export const NAME_CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * `local@domain.tld`, unless what follows the `@` is one label and a file
+ * extension: `button@2x.png` is a file. Held to `fixtures/email-cases.json` in
+ * the shared scenarios, as every SDK's own version is. `delimiters` are
+ * characters an address also stops at.
+ */
+export function emailPattern(delimiters: string, flags: string): RegExp {
+  const not = `[^\\s@<>()[\\]",;:${delimiters}`;
+  return new RegExp(
+    `${not}]+@(?!${not}.]+\\.(?:png|jpg|jpeg|gif|webp|svg|mp3|mp4|wav|ogg|ttf|otf|json|xml|txt|html|css|js|lua|pdf)(?![a-z0-9-]|\\.[a-z0-9]))${not}]+\\.[a-z]{2,}`,
+    flags,
+  );
+}
 
 /** Whether the registry can hold this name — the server's `nameProblem() === undefined`. */
 export function isHoldableName(name: string): boolean {

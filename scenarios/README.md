@@ -20,6 +20,7 @@ cases an analytics pipeline fails silently on.
 | `native/*.json`              | One app's life on one device, for native SDKs only ([`native-scenario.schema.json`](native-scenario.schema.json))          |
 | `expected-native/`           | Each native scenario's batches, recorded by the Swift runner ([Native scenarios](#native-scenarios))                       |
 | `fixtures/property-cap.json` | Key sets every SDK's property cap is checked against: past 256, which keys survive in UTF-16 code-unit order               |
+| `fixtures/email-cases.json`  | Texts that hold an email address and texts that do not; every SDK's email check answers them alike                         |
 | `fixtures/responses.json`    | Each answer an upload can get — every status, a redirect, no answer at all — and the outcome every SDK owes it             |
 
 ## Running one

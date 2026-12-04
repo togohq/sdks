@@ -15,8 +15,16 @@ internal static class Names
     /// <summary>The longest name, in UTF-16 code units, as JavaScript's <c>.length</c> counts.</summary>
     public const int MaxLength = 255;
 
-    /// <summary>The server's <c>NAME_EMAIL_PATTERN</c>, matched case-insensitively.</summary>
-    public const string EmailPattern = @"[^\s@<>()[\]"",;:]+@[^\s@<>()[\]"",;:]+\.[a-z]{2,}";
+    /// <summary>
+    /// <c>local@domain.tld</c>, unless what follows the <c>@</c> is one label and a file extension:
+    /// <c>button@2x.png</c> is a file. Held to <c>fixtures/email-cases.json</c> in the shared
+    /// scenarios, as every SDK's own version is.
+    /// </summary>
+    public const string EmailPattern =
+        @"[^\s@<>()[\]"",;:]+@" +
+        @"(?![^\s@<>()[\]"",;:.]+\.(?:png|jpg|jpeg|gif|webp|svg|mp3|mp4|wav|ogg|ttf|otf|json|xml|txt|html|css|js|lua|pdf)" +
+        @"(?![a-z0-9-]|\.[a-z0-9]))" +
+        @"[^\s@<>()[\]"",;:]+\.[a-z]{2,}";
 
     /// <summary>The longest part of a name a log line or a report shows: enough to search for.</summary>
     private const int ShownLength = 64;

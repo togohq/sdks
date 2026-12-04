@@ -125,7 +125,8 @@ public sealed class TogoClientOptions
 
     /// <summary>
     /// Properties stamped on every <c>Track</c> event, such as <c>service = "billing"</c>. An
-    /// event's own value for the same key wins, and the collision is logged once.
+    /// event's own value for the same key wins, and the collision is logged once. Define each one
+    /// like any other event property: list it in every event's definition.
     /// </summary>
     public IDictionary<string, object?>? DefaultProperties { get; set; }
 

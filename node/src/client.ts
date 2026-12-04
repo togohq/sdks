@@ -136,7 +136,8 @@ export interface NodeClientOptions {
    * Properties stamped on every `track()` event — `{ service: 'billing' }`. Set
    * once here and never changed: there is no `register()`, because state a
    * request could change would land on the next request's person. An event's
-   * own value for the same key wins, and the collision is logged once.
+   * own value for the same key wins, and the collision is logged once. Define
+   * each one like any other event property: list it in every event's definition.
    */
   defaultProperties?: Properties;
   /**

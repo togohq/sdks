@@ -182,6 +182,18 @@ public sealed class ReservedKeyTests
     public void A_name_is_holdable_exactly_where_the_server_says_so(string name, bool holdable) =>
         Assert.Equal(holdable, Names.IsHoldable(name));
 
+    [Theory]
+    [InlineData("emails", false)]
+    [InlineData("notEmails", true)]
+    public void The_email_check_answers_the_shared_cases(string key, bool holdable)
+    {
+        var fixture = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.GetFullPath(
+            Path.Combine(VersionTests.SdkRoot(), "..", "scenarios", "fixtures", "email-cases.json"))))!;
+        var texts = fixture[key]!.AsArray().Select(t => t!.GetValue<string>()).ToList();
+        Assert.NotEmpty(texts);
+        Assert.All(texts, text => Assert.Equal(holdable, Names.IsHoldable(text)));
+    }
+
     [Fact]
     public async Task An_unusable_property_name_is_dropped_under_a_live_key_reported_and_the_event_still_sent()
     {

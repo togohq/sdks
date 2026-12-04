@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.6.1] - 2026-12-04
+
+Version 2.6.1 stops taking an image file name ending in `@2x` for an email address.
+
+### Changed
+
+- The **`defaultProperties`** documentation says to list each one in every event's definition.
+
+### Fixed
+
+- An image file name ending in `@2x` in a property name, page path, referrer or campaign value is no
+  longer taken for an email address, so the name is accepted and the value is sent as it is.
+
 ## [2.6.0] - 2026-12-03
 
 Version 2.6.0 introduces repository metadata and improves internal reference handling.

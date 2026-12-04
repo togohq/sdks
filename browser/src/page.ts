@@ -3,6 +3,7 @@ import {
   MAX_TIMEZONE_LENGTH,
   type PageContext,
 } from './envelope.js';
+import { emailPattern } from './reserved.js';
 
 /**
  * Page context and timezone, read on the device.
@@ -30,7 +31,7 @@ import {
  * A contract test on the server side holds the two together:
  * nothing this sends may trip the server's detector.
  */
-const EMAIL = /[^\s@<>()[\]",;:/?#&=]+@[^\s@<>()[\]",;:/?#&=]+\.[a-z]{2,}/gi;
+const EMAIL = emailPattern('/?#&=', 'gi');
 const REDACTED = 'REDACTED_EMAIL';
 const UTM_KEYS = ['source', 'medium', 'campaign', 'term', 'content'] as const;
 
