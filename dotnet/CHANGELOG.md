@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.2] - 2026-12-04
+
+Version 1.0.2 stops taking an image file name ending in `@2x` for an email address.
+
+### Changed
+
+- The **`DefaultProperties`** documentation says to list each one in every event's definition.
+- The packages name their public source repository, `togohq/sdks`.
+
+### Fixed
+
+- A property name holding an image file name ending in `@2x` is no longer refused as an email
+  address.
+
 ## [1.0.1] - 2026-12-02
 
 This release improves redirect handling and fixes a send timing issue.

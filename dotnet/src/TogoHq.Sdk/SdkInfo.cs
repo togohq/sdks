@@ -15,5 +15,5 @@ public static class SdkInfo
     /// <c>&lt;Version&gt;</c> in <c>Directory.Build.props</c> (a test holds them together),
     /// and written by <c>pnpm release:sdk:dotnet</c>.
     /// </summary>
-    public const string Version = "1.0.1";
+    public const string Version = "1.0.2";
 }

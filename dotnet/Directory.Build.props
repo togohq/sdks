@@ -10,7 +10,7 @@
     to it by VersionTests. `pnpm release:sdk:dotnet` writes both.
   -->
   <PropertyGroup>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
