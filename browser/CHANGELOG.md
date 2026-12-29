@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.7.0] - 2026-12-29
+
+Version 2.7.0 improves experiment fetching and ID minting based on consent.
+
+### Added
+
+- **`init()`** now mints IDs when consent permits, allowing a new visitor's experiments to be
+  fetched immediately. This ensures that experiments are available without delay when consent is
+  granted or not required.
+
+### Changed
+
+- Experiments are now fetched once per session, rather than on the call that needs them. This change
+  reduces latency for `getExperiment()` calls by providing immediate responses from a pre-fetched
+  set.
+
+### Fixed
+
+- A `not_found` result from a complete experiment set now persists until the set is replaced,
+  preventing incorrect variant assignments in subsequent calls.
+
 ## [2.6.1] - 2026-12-04
 
 Version 2.6.1 stops taking an image file name ending in `@2x` for an email address.

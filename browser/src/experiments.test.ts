@@ -35,15 +35,19 @@ function fetchDouble() {
       );
     }
     if (href.endsWith('/v1/assignments')) {
-      const names = (JSON.parse(String(init!.body)) as { experiments: string[] }).experiments;
+      // No names is the complete set, as the Worker answers it.
+      const asked = (JSON.parse(String(init!.body)) as { experiments?: string[] }).experiments;
       const assignments = Object.fromEntries(
-        names.map((name) => [
+        (asked ?? Object.keys(answers)).map((name) => [
           name,
           answers[name] ?? { status: 'not_found', variant: null, participating: false },
         ]),
       );
       return Promise.resolve(
-        new Response(JSON.stringify({ maxAgeSeconds, assignments }), { status: 200 }),
+        new Response(
+          JSON.stringify({ maxAgeSeconds, assignments, ...(asked ? {} : { complete: true }) }),
+          { status: 200 },
+        ),
       );
     }
     return Promise.resolve(new Response(JSON.stringify({ accepted: 1 }), { status: 202 }));
@@ -52,10 +56,36 @@ function fetchDouble() {
 
 let fetchMock: ReturnType<typeof fetchDouble>;
 
-function assignmentRequests(): { experiments: string[]; userId?: string }[] {
+function assignmentRequests(): { experiments?: string[]; userId?: string }[] {
   return fetchMock.mock.calls
     .filter(([url]) => String(url).endsWith('/v1/assignments'))
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+}
+
+/** The requests that asked by name: a test key's, and the one background ask per missing name. */
+function namedRequests(): string[][] {
+  return assignmentRequests().flatMap((request) =>
+    request.experiments ? [request.experiments] : [],
+  );
+}
+
+/** A complete answer, as the double sends it, for a response held back by a test. */
+function completeResponse(): Response {
+  return new Response(JSON.stringify({ maxAgeSeconds, assignments: answers, complete: true }), {
+    status: 200,
+  });
+}
+
+/** A fetch whose answer the test releases, and the release. */
+function holdNextFetch(): (response: Response) => void {
+  let release: (response: Response) => void = () => undefined;
+  fetchMock.mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      }),
+  );
+  return (response) => release(response);
 }
 
 function sentEvents(): Record<string, unknown>[] {
@@ -128,32 +158,23 @@ describe('the return contract', () => {
       variant: null,
       participating: false,
     };
+    fetchMock.mockRejectedValueOnce(new Error('offline')); // init()'s fetch, which the call joins.
     const client = start();
-    fetchMock.mockRejectedValueOnce(new Error('offline'));
     await expect(client.getExperiment('cta')).resolves.toEqual(unavailable);
     fetchMock.mockResolvedValueOnce(new Response('nope', { status: 503 }));
     await expect(client.getExperiment('cta')).resolves.toEqual(unavailable);
+    await expect(client.getExperiment('cta')).resolves.toMatchObject({ variant: 'b' });
   });
 
   it('resolves unavailable after 800 ms, and a later answer still fills the cache', async () => {
     vi.useFakeTimers();
+    const release = holdNextFetch(); // init()'s fetch, which the call joins.
     const client = start();
-    let release: (response: Response) => void = () => undefined;
-    fetchMock.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          release = resolve;
-        }),
-    );
     const call = client.getExperiment('cta');
     await vi.advanceTimersByTimeAsync(800);
     await expect(call).resolves.toMatchObject({ status: 'unavailable', variant: null });
 
-    release(
-      new Response(JSON.stringify({ maxAgeSeconds, assignments: { cta: answers['cta'] } }), {
-        status: 200,
-      }),
-    );
+    release(completeResponse());
     await vi.advanceTimersByTimeAsync(0);
     await expect(client.getExperiment('cta')).resolves.toMatchObject({
       status: 'active',
@@ -162,25 +183,27 @@ describe('the return contract', () => {
     expect(assignmentRequests()).toHaveLength(1);
   });
 
-  it('coalesces the calls of one tick into one request', async () => {
+  it('init() asks once for every experiment, and every call answers from that one request', async () => {
+    answers['hero'] = { status: 'active', variant: 'a', participating: true };
     const client = start();
-    await Promise.all([
+    const results = await Promise.all([
       client.getExperiment('cta'),
       client.getExperiment('hero'),
       client.getExperiment('cta'),
     ]);
+    expect(results.map((result) => result.variant)).toEqual(['b', 'a', 'b']);
     const requests = assignmentRequests();
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.experiments.sort()).toEqual(['cta', 'hero']);
+    expect(requests[0]).not.toHaveProperty('experiments');
   });
 
-  it('answers not_found for a name that can never be defined, with no request', async () => {
+  it('answers not_found for a name that can never be defined, with no named request', async () => {
     const client = start();
     await expect(client.getExperiment('')).resolves.toMatchObject({
       status: 'not_found',
       variant: null,
     });
-    expect(assignmentRequests()).toHaveLength(0);
+    expect(namedRequests()).toHaveLength(0);
   });
 });
 
@@ -344,9 +367,10 @@ describe('experiments, the SDK cases', () => {
     answers['cta'] = { status: 'finished', variant: 'b', participating: false };
     maxAgeSeconds = 0;
     fetchMock.mockClear();
-    // Age the cached answer past its life, as a later session would find it.
+    // Age the cached set past its life, as a later session would find it.
     const doc = JSON.parse(localStorage.getItem(EXPERIMENTS_KEY)!);
     doc.e.cta.ttl = 0;
+    doc.c.ttl = 0;
     localStorage.setItem(EXPERIMENTS_KEY, JSON.stringify(doc));
 
     // A stale entry answers at once and refreshes; the refresh reports finished.
@@ -371,6 +395,7 @@ describe('experiments, the SDK cases', () => {
     answers['cta'] = { status: 'finished', variant: 'b', participating: false };
     const doc = JSON.parse(localStorage.getItem(EXPERIMENTS_KEY)!);
     doc.e.cta.ttl = 0;
+    doc.c.ttl = 0;
     localStorage.setItem(EXPERIMENTS_KEY, JSON.stringify(doc));
 
     const next = start();
@@ -442,6 +467,235 @@ describe('experiments, the SDK cases', () => {
     expect(purchase!['experiments']).toEqual({ cta: 'c' });
     // Nothing persisted under a test key.
     expect(localStorage.getItem(EXPERIMENTS_KEY)).toBeNull();
+  });
+});
+
+describe('the complete set', () => {
+  it('answers a listed and an unlisted experiment after init() with no further request', async () => {
+    answers['unlisted'] = { status: 'active', variant: 'x', participating: true };
+    const client = start({ experiments: ['cta'] });
+    client.track('page_shown');
+    await vi.waitFor(() => expect(assignmentRequests()).toHaveLength(1));
+    await expect(client.getExperiment('cta')).resolves.toMatchObject({ variant: 'b' });
+    await expect(client.getExperiment('unlisted')).resolves.toMatchObject({ variant: 'x' });
+    expect(assignmentRequests()).toHaveLength(1);
+  });
+
+  it('identify() fetches at once; a user_id call before it lands waits for it', async () => {
+    answers['pro'] = { status: 'active', variant: 'a', participating: false, unit: 'user_id' };
+    const client = start();
+    await client.getExperiment('pro'); // The anonymous set is in.
+
+    answers['pro'] = { status: 'active', variant: 'b', participating: true, unit: 'user_id' };
+    const release = holdNextFetch();
+    client.identify('member_1');
+    // Sent by identify() itself, before any call asks.
+    expect(assignmentRequests()).toHaveLength(2);
+    const call = client.getExperiment('pro');
+    release(completeResponse());
+    await expect(call).resolves.toMatchObject({ variant: 'b', participating: true });
+    const requests = assignmentRequests();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ userId: 'member_1' });
+    expect(requests[1]).not.toHaveProperty('experiments');
+  });
+
+  it('an anonymous fetch still in flight at identify() never fills the member’s cache', async () => {
+    answers['pro'] = { status: 'active', variant: 'a', participating: true, unit: 'user_id' };
+    const releaseAnonymous = holdNextFetch();
+    const client = start(); // The page's first ids: its complete fetch goes now.
+    expect(assignmentRequests()).toHaveLength(1);
+    const releaseMember = holdNextFetch();
+    client.identify('member_1');
+    // The anonymous answer lands after identify(), carrying the anonymous variant.
+    releaseAnonymous(completeResponse());
+    await vi.waitFor(() => expect(assignmentRequests()).toHaveLength(2));
+    expect(JSON.parse(localStorage.getItem(EXPERIMENTS_KEY) ?? '{"e":{}}').e).toEqual({});
+
+    answers['pro'] = { status: 'active', variant: 'b', participating: true, unit: 'user_id' };
+    releaseMember(completeResponse());
+    await expect(client.getExperiment('pro')).resolves.toMatchObject({ variant: 'b' });
+  });
+
+  it('a name missing from a complete set is not_found at once, and asked by name once', async () => {
+    const client = start();
+    await client.getExperiment('cta');
+    const release = holdNextFetch(); // The background ask, held: the caller must not wait on it.
+    await expect(client.getExperiment('draft_in_prod')).resolves.toMatchObject({
+      status: 'not_found',
+      variant: null,
+    });
+    await expect(client.getExperiment('draft_in_prod')).resolves.toMatchObject({
+      status: 'not_found',
+    });
+    expect(namedRequests()).toEqual([['draft_in_prod']]);
+    release(
+      new Response(
+        JSON.stringify({
+          maxAgeSeconds,
+          assignments: {
+            draft_in_prod: { status: 'not_found', variant: null, participating: false },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(EXPERIMENTS_KEY)!).e.draft_in_prod).toBeDefined(),
+    );
+    await client.getExperiment('draft_in_prod');
+    expect(namedRequests()).toEqual([['draft_in_prod']]);
+  });
+
+  it('an experiment started after the set was fetched stays not_found for the session', async () => {
+    const client = start();
+    await client.getExperiment('cta');
+    // Started since: the background ask is answered with a variant…
+    answers['late'] = { status: 'active', variant: 'b', participating: true };
+    await expect(client.getExperiment('late')).resolves.toMatchObject({ status: 'not_found' });
+    await vi.waitFor(() => expect(namedRequests()).toEqual([['late']]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // …which never turns a visitor who was shown the default into one in the test.
+    await expect(client.getExperiment('late')).resolves.toMatchObject({
+      status: 'not_found',
+      participating: false,
+    });
+    await client.flush();
+    expect(
+      entered().map((event) => (event['properties'] as { experiment: string }).experiment),
+    ).toEqual(['cta']);
+  });
+
+  it('never answers not_found from a set the service did not mark complete', async () => {
+    // A Worker that predates the complete set answers without the flag.
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ maxAgeSeconds, assignments: {} }), { status: 200 }),
+    );
+    const client = start();
+    await expect(client.getExperiment('cta')).resolves.toMatchObject({ status: 'unavailable' });
+  });
+
+  it('regression 2026-12-27: a first fetch slower than 800 ms still serves the next call', async () => {
+    vi.useFakeTimers();
+    answers['install_path'] = {
+      status: 'active',
+      variant: 'one_command',
+      participating: true,
+      unit: 'user_id',
+    };
+    const release = holdNextFetch();
+    const client = start(); // The dashboard: no list of names.
+    // A click while the first connection is still being made gets the default…
+    const early = client.getExperiment('install_path');
+    await vi.advanceTimersByTimeAsync(800);
+    await expect(early).resolves.toMatchObject({ status: 'unavailable' });
+    // …the answer lands at 1.5 s, and the next click is answered from it.
+    await vi.advanceTimersByTimeAsync(700);
+    release(completeResponse());
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(client.getExperiment('install_path')).resolves.toMatchObject({
+      variant: 'one_command',
+      participating: true,
+    });
+    expect(assignmentRequests()).toHaveLength(1);
+    await client.flush();
+    expect(entered()).toHaveLength(1);
+  });
+
+  it('a call made while the fetch is in flight joins it rather than asking again', async () => {
+    vi.useFakeTimers();
+    const client = start();
+    const release = holdNextFetch();
+    const first = client.getExperiment('cta');
+    await vi.advanceTimersByTimeAsync(300);
+    const second = client.getExperiment('cta');
+    await vi.advanceTimersByTimeAsync(200);
+    release(completeResponse());
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(first).resolves.toMatchObject({ variant: 'b' });
+    await expect(second).resolves.toMatchObject({ variant: 'b' });
+    expect(assignmentRequests()).toHaveLength(1);
+  });
+
+  it('fetches nothing under pending consent, and fetches once granted', async () => {
+    const client = start({ consent: 'pending' });
+    await Promise.resolve();
+    expect(assignmentRequests()).toHaveLength(0);
+    client.setConsent('granted');
+    client.track('page_shown'); // Held while pending, so it is no write until now.
+    await vi.waitFor(() => expect(assignmentRequests()).toHaveLength(1));
+    expect(assignmentRequests()[0]).not.toHaveProperty('experiments');
+  });
+
+  it('a new visitor: init() mints the ids and asks at once, with no event or call', async () => {
+    // Autocapture off, so nothing but init() itself can be what asked.
+    const client = start({ autocapture: false });
+    expect(client.getAnonymousId()).toBeTruthy();
+    expect(assignmentRequests()).toHaveLength(1);
+    client.track('page_shown');
+    await client.getExperiment('cta');
+    expect(assignmentRequests()).toHaveLength(1);
+  });
+
+  it('a prerendered new visitor: nothing minted or asked until the page is shown', async () => {
+    Object.defineProperty(document, 'prerendering', { configurable: true, value: true });
+    try {
+      const client = start({ autocapture: false });
+      expect(client.getAnonymousId()).toBeUndefined();
+      expect(assignmentRequests()).toHaveLength(0);
+      Object.defineProperty(document, 'prerendering', { configurable: true, value: false });
+      document.dispatchEvent(new Event('prerenderingchange'));
+      expect(client.getAnonymousId()).toBeTruthy();
+      expect(assignmentRequests()).toHaveLength(1);
+    } finally {
+      delete (document as { prerendering?: boolean }).prerendering;
+    }
+  });
+
+  it('pending consent: init() mints nothing, and granting mints and asks', async () => {
+    const client = start({ consent: 'pending', autocapture: false });
+    expect(client.getAnonymousId()).toBeUndefined();
+    expect(document.cookie).not.toContain('togo.');
+    client.setConsent('granted');
+    expect(client.getAnonymousId()).toBeTruthy();
+    await vi.waitFor(() => expect(assignmentRequests()).toHaveLength(1));
+  });
+
+  it('a returning visitor: init() asks at once, before any event or call', async () => {
+    start().track('page_shown');
+    await vi.waitFor(() => expect(assignmentRequests()).toHaveLength(1));
+    // A new session, as the next visit would be.
+    localStorage.clear();
+    const stored = document.cookie;
+    expect(stored).not.toBe('');
+    fetchMock.mockClear();
+    start({ autocapture: false });
+    expect(assignmentRequests()).toHaveLength(1);
+  });
+
+  it('fetches nothing under denied consent', async () => {
+    start({ consent: 'denied' });
+    await Promise.resolve();
+    expect(assignmentRequests()).toHaveLength(0);
+  });
+
+  it('reset() fetches the next visitor’s set at once', async () => {
+    const client = start();
+    await client.getExperiment('cta');
+    const before = client.getAnonymousId();
+    client.reset();
+    await vi.waitFor(() => expect(assignmentRequests()).toHaveLength(2));
+    expect(assignmentRequests()[1]!).not.toHaveProperty('userId');
+    expect(client.getAnonymousId()).not.toBe(before);
+  });
+
+  it('a test key makes no complete fetch and asks by name on every call', async () => {
+    const client = start({ writeKey: TEST });
+    await Promise.resolve();
+    expect(assignmentRequests()).toHaveLength(0);
+    await client.getExperiment('cta');
+    await client.getExperiment('cta');
+    expect(namedRequests()).toEqual([['cta'], ['cta']]);
   });
 });
 

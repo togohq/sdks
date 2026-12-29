@@ -494,29 +494,27 @@ describe('identity', () => {
   it('still reports nothing when there is genuinely nothing stored', () => {
     // The paired negative. Without it, "reads the store" would hold against a
     // reader that minted on read — which is the behaviour principle 5 forbids.
-    const client = init({ writeKey: TEST_KEY, endpoint: ENDPOINT });
+    // Pending consent, because an ordinary init() now mints (the next test).
+    const client = init({ writeKey: TEST_KEY, endpoint: ENDPOINT, consent: 'pending' });
     expect(client.getAnonymousId()).toBeUndefined();
     expect(document.cookie).not.toContain('togo.');
   });
 
-  it('mints NOTHING until the first permitted write', () => {
-    // Principle 5: identifiers are minted lazily, at the first moment storage
-    // is permitted — never at init(), and never "minted now, persisted later",
-    // which is the version that writes to a device before the banner is
-    // answered. A read is not a write, so the readers report nothing too.
-    const client = init({ writeKey: TEST_KEY, endpoint: ENDPOINT });
-
-    expect(client.getAnonymousId()).toBeUndefined();
-    expect(client.getDeviceId()).toBeUndefined();
+  it('mints at init() when a write is permitted, and nothing before one is', () => {
+    // Principle 5: identifiers are minted at the first moment storage is
+    // permitted — at init() when consent is not required — and never "minted
+    // now, persisted later", which is the version that writes to a device
+    // before the banner is answered.
+    const pending = init({ writeKey: TEST_KEY, endpoint: ENDPOINT, consent: 'pending' });
+    expect(pending.getAnonymousId()).toBeUndefined();
+    expect(pending.getDeviceId()).toBeUndefined();
     expect(document.cookie).not.toContain('togo.');
-  });
+    (pending as unknown as { stop: () => void }).stop();
 
-  it('mints on the first event', () => {
     const client = init({ writeKey: TEST_KEY, endpoint: ENDPOINT });
-    client.track(defined());
-
     expect(client.getAnonymousId()).toBeTruthy();
     expect(client.getDeviceId()).toBeTruthy();
+    expect(document.cookie).toContain('togo.');
   });
 
   it('attaches userId only after identify, and drops it on reset', async () => {
@@ -1617,6 +1615,10 @@ describe('size limits, through the client', () => {
     fetchMock = vi.fn((url: string | URL) => {
       if (String(url).endsWith('/v1/key'))
         return Promise.resolve(new Response('{"live":true}', { status: 200 }));
+      if (String(url).endsWith('/v1/assignments'))
+        return Promise.resolve(
+          new Response('{"maxAgeSeconds":0,"assignments":{},"complete":true}'),
+        );
       if (!refused) {
         refused = true;
         return Promise.resolve(new Response('{"error":"batch_too_large"}', { status: 413 }));
@@ -1773,6 +1775,10 @@ describe('the page-close send (code-review on PR #235)', () => {
     fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
       if (String(url).endsWith('/v1/key'))
         return Promise.resolve(new Response('{"live":true}', { status: 200 }));
+      if (String(url).endsWith('/v1/assignments'))
+        return Promise.resolve(
+          new Response('{"maxAgeSeconds":0,"assignments":{},"complete":true}'),
+        );
       // The first upload never answers: the large batch the browser will cancel.
       if (pending++ === 0) return new Promise<Response>(() => undefined);
       void init;

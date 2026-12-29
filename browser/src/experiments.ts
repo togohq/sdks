@@ -13,8 +13,17 @@ import type { SessionIdMode } from './session.js';
 import type { Store } from './storage.js';
 
 /**
- * `getExperiment()`. It asks the assignment service, caches the answer,
- * records the exposure the first time a participant reaches it, and stamps the variant on this device's later events.
+ * `getExperiment()`. It asks the assignment service for every experiment at once,
+ * caches the answers, records the exposure the first time a participant reaches
+ * one, and stamps the variant on this device's later events.
+ *
+ * **One request per visitor per session answers every experiment**: the SDK asks
+ * with no names at start-up, after `identify()` and after `reset()`, and the
+ * service answers with every active and finished experiment, marked `complete`.
+ * A page then never waits on the call that needs an answer — the alternative,
+ * asking by name on that call, quietly gives a visitor far from the edge the
+ * default variant, uncounted, whenever the first request is slow. Fetching is
+ * not an exposure: nothing is recorded until the code asks.
  *
  * The cache is `localStorage`, beside the queue, because an assignment is
  * derivable: a per-origin cache can cost a refetch and never a split, which is
@@ -38,9 +47,8 @@ const REFRESH_INTERVAL_MS = 60_000;
 
 export interface ExperimentOptions {
   /**
-   * Experiment names to fetch at `init()`, so the first `getExperiment()` of a
-   * page does not wait. Fetching is not an exposure: nothing is recorded until
-   * the code asks.
+   * Not needed: the SDK fetches every experiment the project runs, once per
+   * session. Still accepted, and does nothing more.
    */
   experiments?: string[];
   /** Where assignments come from. Defaults to the production Worker. */
@@ -49,7 +57,8 @@ export interface ExperimentOptions {
 
 export interface Experiments {
   get(name: string): Promise<ExperimentResult>;
-  preload(names: readonly string[]): void;
+  /** Fetch the complete set unless a fresh one is stored. Never an exposure. */
+  prefetch(): void;
   /** The stamp for an ordinary event tracked now, or `undefined` for none. */
   stampFor(eventName: string): Record<string, string> | undefined;
   /** Forget everything, for consent withdrawal. */
@@ -70,21 +79,29 @@ export interface ExperimentDeps {
   endpoint: string;
   sessionMode: SessionIdMode;
   sessionId(): string | undefined;
-  /** The ids a request carries; `undefined` when consent withholds or the client is off. */
-  ids(): ExperimentIds | undefined;
+  /**
+   * The ids a request carries; `undefined` when consent withholds or the client
+   * is off. `peek`: only ids that already exist, never minted — what the
+   * complete fetch reads, because fetching must not be the first write.
+   */
+  ids(peek?: boolean): ExperimentIds | undefined;
   /** Send `$experiment_entered`. */
   enter(name: string, variant: string): void;
 }
 
-interface Entry {
-  status: ExperimentStatus;
-  variant: string | null;
-  participating: boolean;
-  unit?: ExperimentUnit;
+/** When an answer was fetched, how long it lives, and in which session. */
+interface Fetched {
   at: number;
   ttl: number;
   /** The session it was fetched in. Absent means none existed yet; adopted by the next read. */
   ses?: string;
+}
+
+interface Entry extends Fetched {
+  status: ExperimentStatus;
+  variant: string | null;
+  participating: boolean;
+  unit?: ExperimentUnit;
 }
 
 /**
@@ -96,6 +113,12 @@ interface Doc {
   a?: string;
   u?: string;
   e: Record<string, Entry>;
+  /**
+   * Present when `e` is the service's COMPLETE set, fetched then: a name missing
+   * from it does not exist. Only a response marked `complete` sets it, because a
+   * name missing from a named answer was only not asked.
+   */
+  c?: Fetched;
   /** Entered and still stamped: name → variant. */
   x: Record<string, string>;
   /**
@@ -130,6 +153,8 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
   const seenThisPage = new Set<string>();
   const live = new Map<string, Promise<Entry | undefined>>();
   let batch: { names: Set<string>; done: Promise<Map<string, Entry> | undefined> } | undefined;
+  /** The complete fetch in flight, and whose: every later call joins it. */
+  let full: { key: string; done: Promise<unknown> } | undefined;
   let nextRefreshAt = 0;
 
   function load(ids: ExperimentIds): Doc {
@@ -151,6 +176,7 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
     if (doc.u !== ids.userId) {
       doc.u = ids.userId;
       doc.e = {};
+      delete doc.c;
     }
     return doc;
   }
@@ -159,7 +185,7 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
     if (!test) deps.store.write(EXPERIMENTS_KEY, JSON.stringify(doc));
   }
 
-  function fresh(doc: Doc, entry: Entry, now: number): boolean {
+  function fresh(doc: Doc, entry: Fetched, now: number): boolean {
     if (now < entry.at || now - entry.at >= entry.ttl * 1000) return false;
     if (deps.sessionMode !== 'sdk') return true;
     const current = deps.sessionId();
@@ -173,55 +199,97 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
     return entry.ses === current;
   }
 
-  async function send(names: string[]): Promise<Map<string, Entry> | undefined> {
-    const ids = deps.ids();
-    if (!ids) return undefined;
+  /** Is the stored set complete and current? Never under a test key: nothing sets `c` there. */
+  function haveAll(doc: Doc, now: number): boolean {
+    return doc.c !== undefined && fresh(doc, doc.c, now);
+  }
+
+  /**
+   * Ask, and save what comes back. `names` absent is the complete set: saved
+   * whole, and only from a response that says it is complete, because a name
+   * missing from a named answer was only not asked. `ping` saves nothing: the
+   * request is only so the service sees the call. Resolves either way: a
+   * failure leaves whatever was stored.
+   */
+  async function send(
+    ids: ExperimentIds,
+    names?: string[],
+    ping?: boolean,
+  ): Promise<Map<string, Entry> | undefined> {
     const out = new Map<string, Entry>();
-    for (let i = 0; i < names.length; i += MAX_NAMES_PER_REQUEST) {
-      let body: { maxAgeSeconds?: unknown; assignments?: Record<string, unknown> };
+    let i = 0;
+    do {
+      let body: { maxAgeSeconds?: unknown; complete?: unknown; assignments?: unknown };
       try {
         const response = await fetch(`${deps.endpoint}/v1/assignments`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Write-Key': deps.writeKey },
-          body: JSON.stringify({ ...ids, experiments: names.slice(i, i + MAX_NAMES_PER_REQUEST) }),
+          body: JSON.stringify(
+            names ? { ...ids, experiments: names.slice(i, i + MAX_NAMES_PER_REQUEST) } : ids,
+          ),
         });
         if (!response.ok) return out;
         body = (await response.json()) as typeof body;
       } catch {
         return out; // Offline is normal here, and a garbled body the same: `unavailable`.
       }
-      const current = deps.ids();
       // The answer belongs to the ids it was asked for. A reset or identify() that
       // landed while it was in flight means someone else's variant.
+      const current = deps.ids();
       if (
         !current ||
         current.anonymousId !== ids.anonymousId ||
         current.userId !== ids.userId ||
         typeof body.assignments !== 'object' ||
-        body.assignments === null
+        body.assignments === null ||
+        (!names && body.complete !== true) ||
+        ping
       ) {
         return out;
       }
-      const now = Date.now();
-      const ttl = typeof body.maxAgeSeconds === 'number' ? body.maxAgeSeconds : 0;
       const ses = deps.sessionMode === 'sdk' ? deps.sessionId() : undefined;
+      const fetched: Fetched = {
+        at: Date.now(),
+        ttl: typeof body.maxAgeSeconds === 'number' ? body.maxAgeSeconds : 0,
+        ...(ses ? { ses } : {}),
+      };
       const doc = load(ids);
+      if (!names) {
+        doc.e = {};
+        doc.c = fetched;
+      }
       for (const [name, value] of Object.entries(body.assignments)) {
         const answer = value as Entry | null;
         if (typeof answer?.status !== 'string') continue; // A drifted body: `unavailable`.
-        const entry: Entry = { ...answer, at: now, ttl, ...(ses ? { ses } : {}) };
+        const entry: Entry = { ...answer, ...fetched };
         out.set(name, entry);
         doc.e[name] = entry;
         // The only thing that ends a stamp.
         if (entry.status === 'finished') delete doc.x[name];
       }
       save(doc);
-    }
+      i += MAX_NAMES_PER_REQUEST;
+    } while (names && i < names.length);
     return out;
   }
 
+  /** The complete fetch for these ids: the one in flight, or a new one. */
+  function fetchAll(ids: ExperimentIds | undefined): Promise<unknown> | undefined {
+    if (test || !ids) return undefined;
+    const key = JSON.stringify([ids.anonymousId, ids.userId]);
+    if (full?.key === key) return full.done;
+    const current = { key, done: send(ids) };
+    full = current;
+    const settled = () => {
+      if (full === current) full = undefined;
+    };
+    current.done.then(settled, settled);
+    return current.done;
+  }
+
   /**
-   * One request per tick and one in flight per name. Under a test key a later
+   * A NAMED request: a test key's every call. One request per tick and one in
+   * flight per name. Under a test key a later
    * tick is a new request, so a forced variant is seen at once; the coalescing
    * within a tick still applies, since that is one call site's burst and not a
    * cache.
@@ -235,7 +303,8 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
         names,
         done: Promise.resolve().then(() => {
           batch = undefined;
-          return send([...names]);
+          const ids = deps.ids();
+          return ids && send(ids, [...names]);
         }),
       };
       batch = next;
@@ -252,8 +321,11 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
     return pending;
   }
 
-  function refresh(names: readonly string[]): void {
-    for (const name of names) ask(name).catch(() => undefined);
+  // The store never throws (`storage.ts`); `.catch()` regardless, because an
+  // unhandled rejection on a not-awaited call takes a Node process down.
+  function prefetch(): void {
+    const ids = deps.ids(true);
+    if (ids && !test && !haveAll(load(ids), Date.now())) fetchAll(ids)?.catch(() => undefined);
   }
 
   function timed<T>(promise: Promise<T>): Promise<T | undefined> {
@@ -318,34 +390,53 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
         }
         const ids = deps.ids();
         if (!ids) return unavailable;
-        if (!test) {
+        if (test) {
+          const entry = await timed(ask(name));
+          return entry ? answer(name, entry) : unavailable;
+        }
+        /**
+         * From the set: an answer, or — from a complete one — `not_found` at once,
+         * kept until the set is replaced (a new session, identify(), reset()), so
+         * an experiment started meanwhile never flips a visitor mid-session. The
+         * name is also sent ONCE by name, in the background, so the service still
+         * sees production call a draft; its answer is not kept.
+         */
+        const read = (waited: boolean): ExperimentResult | undefined => {
           const doc = load(ids);
+          const current = haveAll(doc, Date.now());
           const entry = doc.e[name];
+          // A stale answer answers at once and refreshes, as it always has.
           if (entry) {
-            if (!fresh(doc, entry, Date.now())) refresh([name]);
+            if (!current) prefetch();
             return answer(name, entry);
           }
-        }
-        const entry = await timed(ask(name));
-        return entry ? answer(name, entry) : unavailable;
+          // A name missing from a stale set may be an experiment started since:
+          // worth the bounded wait, once.
+          if (doc.c === undefined || (!current && !waited)) return undefined;
+          const missing: Entry = {
+            ...doc.c,
+            status: 'not_found',
+            variant: null,
+            participating: false,
+          };
+          doc.e[name] = missing;
+          save(doc);
+          send(ids, [name], true).catch(() => undefined);
+          return answer(name, missing);
+        };
+        const known = read(false);
+        if (known) return known;
+        // No current set: wait for the fetch in flight, or a new one, for at most
+        // TIMEOUT_MS — each call its own bound, every call the same fetch. A stale
+        // set answers once it is all there is, as a stale answer always has.
+        await timed(fetchAll(ids) ?? Promise.resolve());
+        return read(true) ?? unavailable;
       } catch {
         return unavailable;
       }
     },
 
-    preload(names) {
-      const ids = deps.ids();
-      if (!ids) return;
-      const doc = load(ids);
-      const now = Date.now();
-      refresh(
-        names.filter((name) => {
-          if (typeof name !== 'string' || name.length === 0) return false;
-          const entry = doc.e[name];
-          return test || !entry || !fresh(doc, entry, now);
-        }),
-      );
-    },
+    prefetch,
 
     stampFor(eventName) {
       if (eventName.startsWith(RESERVED_EVENT_PREFIX)) return undefined;
@@ -354,16 +445,12 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
       const doc = load(ids);
       const names = Object.keys(doc.x);
       if (names.length === 0) return undefined;
+      // A stamp ends only on a fetched `finished`, so a page that never calls
+      // getExperiment() still needs the set refreshed once it goes stale.
       const now = Date.now();
-      if (!test && now >= nextRefreshAt) {
-        const stale = names.filter((name) => {
-          const entry = doc.e[name];
-          return !entry || !fresh(doc, entry, now);
-        });
-        if (stale.length > 0) {
-          nextRefreshAt = now + REFRESH_INTERVAL_MS;
-          refresh(stale);
-        }
+      if (!test && now >= nextRefreshAt && !haveAll(doc, now)) {
+        nextRefreshAt = now + REFRESH_INTERVAL_MS;
+        fetchAll(ids)?.catch(() => undefined);
       }
       return Object.fromEntries(
         names.slice(0, MAX_ENVELOPE_EXPERIMENTS_PER_EVENT).map((name) => [name, doc.x[name]!]),
@@ -371,12 +458,14 @@ export function createExperiments(deps: ExperimentDeps): Experiments {
     },
 
     clear() {
+      full = undefined;
       memory = emptyDoc();
       seenThisPage.clear();
       deps.store.remove(EXPERIMENTS_KEY);
     },
 
     forgetIdentity() {
+      full = undefined;
       memory = emptyDoc();
       seenThisPage.clear();
       if (test) return;

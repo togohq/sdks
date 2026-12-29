@@ -74,6 +74,10 @@ function stubFetch(response: Case['response'], times: number) {
     if (String(url).endsWith('/v1/key')) {
       return Promise.resolve(new Response(JSON.stringify({ live: true }), { status: 200 }));
     }
+    // The experiments fetch a page makes once it has ids: not an upload.
+    if (String(url).endsWith('/v1/assignments')) {
+      return Promise.resolve(new Response('{"maxAgeSeconds":0,"assignments":{},"complete":true}'));
+    }
     answered += 1;
     return answered <= times
       ? answer(response)

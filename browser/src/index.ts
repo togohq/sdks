@@ -92,7 +92,11 @@ export function init(options: ClientOptions): Client {
   }
 
   // After the key check, so a bad key does not make a request it was told not to.
-  if (options.experiments) client.preloadExperiments(options.experiments);
+  // Mints the ids when consent permits it, then fetches every experiment, listed
+  // in `experiments` or not: one request per visitor per session, made now so
+  // that no getExperiment() waits on a first connection. A prerendered page
+  // mints nothing until it is shown.
+  client.start();
 
   // Skipped entirely unless the consent state permits a request, which is the
   // one deliberate rule — nothing leaves

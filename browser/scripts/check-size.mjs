@@ -87,8 +87,13 @@ import { build } from 'esbuild';
  * trackers, the history wrapper, and the page-close batch leading with
  * `$page_left`: 26,731 bytes, all first-party. A second entry point was
  * refused: a customer who must know to import it does not get dwell.
+ * Raised to 28 KB on 2026-12-28, at 27,391 bytes, for fetching every experiment
+ * at start-up: one request answers every getExperiment(), and a name missing
+ * from that complete answer is not_found at once, so no call waits on a first
+ * connection and a slow one no longer hands a far-away visitor the default
+ * variant uncounted: 27,785 bytes, all first-party.
  */
-const CEILING_BYTES = 27 * 1024;
+const CEILING_BYTES = 28 * 1024;
 
 const SDK = fileURLToPath(new URL('../', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(SDK, 'package.json'), 'utf8'));

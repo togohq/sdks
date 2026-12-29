@@ -5,7 +5,7 @@ your app's events to Togo, and nothing else. Apache-2.0 licensed, with no runtim
 
 | Package                                                                                                        | For                                  | Docs                                                                                                        |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| [`@togohq/sdk-browser`](https://www.npmjs.com/package/@togohq/sdk-browser) — [`browser/`](browser)             | Websites and web apps, at most 27 KB | [Install](https://www.togohq.ai/docs/html) · [Reference](https://www.togohq.ai/docs/reference/sdk-browser)  |
+| [`@togohq/sdk-browser`](https://www.npmjs.com/package/@togohq/sdk-browser) — [`browser/`](browser)             | Websites and web apps, at most 28 KB | [Install](https://www.togohq.ai/docs/html) · [Reference](https://www.togohq.ai/docs/reference/sdk-browser)  |
 | [`@togohq/sdk-node`](https://www.npmjs.com/package/@togohq/sdk-node) — [`node/`](node)                         | Node.js servers, jobs and functions  | [Install](https://www.togohq.ai/docs/node) · [Reference](https://www.togohq.ai/docs/reference/sdk-node)     |
 | [`TogoHq.Sdk`](https://www.nuget.org/packages/TogoHq.Sdk), `TogoHq.Sdk.Functions.Worker` — [`dotnet/`](dotnet) | .NET 8+ services and Azure Functions | [Install](https://www.togohq.ai/docs/dotnet) · [Reference](https://www.togohq.ai/docs/reference/sdk-dotnet) |
 

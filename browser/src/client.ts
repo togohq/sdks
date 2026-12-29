@@ -48,7 +48,7 @@ import { createStore, eraseAll, type SameSite, type Store } from './storage.js';
 import { TUNING, type Tuning } from './tuning.js';
 
 export const SDK_NAME = 'sdk-browser';
-export const SDK_VERSION = '2.6.1';
+export const SDK_VERSION = '2.7.0';
 
 /** Where events go when the host does not say. */
 export const DEFAULT_ENDPOINT = 'https://in.togohq.ai';
@@ -305,8 +305,13 @@ export interface InternalClient extends Client {
   readonly store: Store;
   /** Detach the teardown listener. Tests need it; a page load does not. */
   readonly stop: () => void;
-  /** Fetch these names without recording an exposure; `init()`'s `experiments` option. */
-  readonly preloadExperiments: (names: readonly string[]) => void;
+  /**
+   * `init()`'s step: mint the ids when consent permits a write and a person can
+   * see the page (on a prerendered page, when it is shown), then fetch every
+   * experiment. Not under a test key, which asks by name on every call. Never an
+   * exposure.
+   */
+  readonly start: () => void;
 }
 
 function randomId(): string {
@@ -532,13 +537,15 @@ export function createClient(options: ClientOptions): InternalClient {
     consent.state() === 'denied' ? undefined : store.read(USER_ID_KEY);
 
   /**
-   * Identifiers are MINTED LAZILY, at the first moment storage is permitted.
+   * Identifiers are minted at the first moment storage is permitted AND a person
+   * can see the page — `init()` itself, on an ordinary load with consent not
+   * required or already granted, so the experiment fetch can start there.
    *
-   * Never at `init()`, and never "minted now, persisted later" — that second
-   * form is the one that writes to a device before the banner is answered,
-   * which is the whole thing consent is about. So these stay `undefined` until
-   * a permitted write happens, and the never-mint readers return `undefined`
-   * until then too.
+   * Never before consent permits a write, and never "minted now, persisted
+   * later" — that form is the one that writes to a device before the banner is
+   * answered, which is the whole thing consent is about. Never on a prerendered
+   * page either, which may never be shown: the ids wait until it is. Until then
+   * these stay `undefined`, and the never-mint readers return `undefined` too.
    *
    * `anonymousId` is PERSISTED and rotated only by `reset()`. It has to survive
    * a page load: an in-memory value is re-minted on every navigation, which
@@ -549,11 +556,39 @@ export function createClient(options: ClientOptions): InternalClient {
   let deviceId: string | undefined;
   let anonymousId: string | undefined;
 
-  function identity(): { deviceId: string; anonymousId: string } | undefined {
+  /** `peek`: only if an anonymous id is already stored — a read, never the minting write. */
+  function identity(peek?: boolean): { deviceId: string; anonymousId: string } | undefined {
     if (!consent.permitted()) return undefined;
+    if (peek && !(anonymousId ?? store.read(ANONYMOUS_ID_KEY))) return undefined;
+    const first = anonymousId === undefined;
     deviceId ??= options.deviceId ?? persistentId(store, DEVICE_ID_KEY);
     anonymousId ??= persistentId(store, ANONYMOUS_ID_KEY);
+    // The first moment this page has ids — minted or read — is when the complete
+    // set can be asked for without the fetch being the write that mints them.
+    if (first) experiments.prefetch();
     return { deviceId, anonymousId };
+  }
+
+  /**
+   * Mint the ids if consent permits a write and a person can see the page, then
+   * fetch every experiment. On a prerendered page a returning visitor's set is
+   * still fetched — fetching is not an exposure — but nothing is minted for a
+   * page nobody may see until it is shown.
+   */
+  let awaitingShown = false;
+  function begin(): void {
+    if (disabled) return;
+    if (hasHumanPresent()) identity();
+    experiments.prefetch();
+    if (hasHumanPresent() || awaitingShown) return;
+    awaitingShown = true;
+    const doc = document;
+    const shown = (): void => {
+      doc.removeEventListener('prerenderingchange', shown);
+      awaitingShown = false;
+      begin();
+    };
+    doc.addEventListener('prerenderingchange', shown);
   }
 
   const queue = createQueue(store, {
@@ -579,9 +614,9 @@ export function createClient(options: ClientOptions): InternalClient {
     endpoint: (options.assignEndpoint ?? DEFAULT_ASSIGN_ENDPOINT).replace(/\/$/, ''),
     sessionMode: session.mode,
     sessionId: () => session.current(),
-    ids: () => {
+    ids: (peek) => {
       if (disabled) return undefined;
-      const ids = identity();
+      const ids = identity(peek);
       return ids && { ...ids, ...(userId ? { userId } : {}) };
     },
     enter: (name, variant) => {
@@ -1281,7 +1316,11 @@ export function createClient(options: ClientOptions): InternalClient {
       if (userId !== undefined) resetIdentity();
       userId = id;
       if (consent.permitted()) store.write(USER_ID_KEY, id);
-      return submit(IDENTIFY_EVENT, {});
+      const eventId = submit(IDENTIFY_EVENT, {});
+      // The unit changed: a `user_id` experiment read just after sign-in finds the
+      // member's answer, or this fetch already in flight.
+      experiments.prefetch();
+      return eventId;
     },
 
     // A carrier event of its own rather than waiting for the next `track()`: a
@@ -1321,6 +1360,7 @@ export function createClient(options: ClientOptions): InternalClient {
 
     reset() {
       resetIdentity();
+      experiments.prefetch();
     },
 
     // Never `flush` itself: a handler passed as `onClick={client.flush}` would
@@ -1376,12 +1416,14 @@ export function createClient(options: ClientOptions): InternalClient {
       // first moment they are, like the ids minted then.
       if (userId !== undefined && consent.permitted()) store.write(USER_ID_KEY, userId);
       if (change.flushBuffer) releaseBuffer();
+      // The first moment a write is permitted: the ids and the fetch init() could not make.
+      begin();
     },
 
     getConsent: () => consent.state(),
 
     getExperiment: (name) => experiments.get(name),
-    preloadExperiments: (names) => experiments.preload(names),
+    start: begin,
 
     store,
     stop: detachTeardown,

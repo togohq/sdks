@@ -12,6 +12,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.0" />
+    <!-- The worker brings System.Text.Json 10.0.0 transitively, which CVE-2026-128145 (GHSA-jhxf-6qff-p2jg)
+         makes a restore error; the test host pins the patched release. Tests only: the shipped packages never reference it. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
